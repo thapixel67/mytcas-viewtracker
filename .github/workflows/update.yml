@@ -1,0 +1,73 @@
+name: Update myTCAS view data
+
+on:
+  schedule:
+    - cron: "0 23 * * *"   # 06:00 เวลาไทย (UTC+7)
+    - cron: "0 11 * * *"   # 18:00 เวลาไทย
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "ทดสอบ: ดึงเฉพาะ N รายการ (0 = ทั้งหมด)"
+        required: false
+        default: "0"
+      rounds:
+        description: "ดึงจำนวนรับรายรอบใหม่ (auto = วันละครั้ง)"
+        type: choice
+        options: [auto, always, never]
+        default: auto
+
+permissions:
+  contents: write
+
+# ห้ามรันซ้อนกัน (ถ้ารอบก่อนยังไม่จบ รอบใหม่จะรอคิว)
+concurrency:
+  group: viewtracker-update
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    # ค่าเริ่มต้น = GitHub-hosted (ubuntu-latest)
+    # ถ้า myTCAS บล็อก IP ต่างประเทศ ให้ตั้ง Repository variable  SCRAPER_RUNNER = self-hosted
+    # (Settings > Secrets and variables > Actions > Variables) แล้วติดตั้ง runner บนเครื่อง/VPS ในไทย
+    runs-on: ${{ vars.SCRAPER_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    env:
+      TZ: Asia/Bangkok
+      PYTHONUNBUFFERED: "1"
+      VT_LIMIT: ${{ github.event.inputs.limit || '0' }}
+      VT_ROUNDS: ${{ github.event.inputs.rounds || 'auto' }}
+      VT_RATE: ${{ vars.VT_RATE || '10' }}
+      VT_MAX_RATE: ${{ vars.VT_MAX_RATE || '20' }}
+      VT_CONCURRENCY: ${{ vars.VT_CONCURRENCY || '12' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run scraper (Discovery -> Batch scrape -> Compile)
+        run: python scraper.py --out data
+
+      - name: Commit & push new data
+        run: |
+          git config user.name  "viewtracker-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "No changes"; exit 0
+          fi
+          git commit -m "data: update $(date +'%Y-%m-%d %H:%M') ICT" -q
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs -q origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            echo "push failed, retry $i"; sleep $((i * 5))
+          done
+          exit 1

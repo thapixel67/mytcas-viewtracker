@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>myTCAS ViewTracker — จัดอันดับยอดผู้เข้าชมทุกหลักสูตร</title>
+<meta name="description" content="จัดอันดับและเปรียบเทียบยอดผู้เข้าชมทุกหลักสูตรใน myTCAS ทั่วประเทศ อัปเดตวันละ 2 รอบ 06:00 / 18:00 น." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: {
+      fontFamily: { sans: ['"IBM Plex Sans Thai"', 'system-ui', 'sans-serif'] },
+      colors: { brand: { 50:'#eef4fb',100:'#d6e4f5',500:'#2563eb',600:'#1a477f',700:'#153a68',900:'#0b1f3a' } }
+    } }
+  };
+</script>
+<style>
+  body { -webkit-font-smoothing: antialiased; }
+  .num { font-variant-numeric: tabular-nums; }
+  .chip[aria-pressed="true"] { background:#1a477f; color:#fff; border-color:#1a477f; }
+  .scroll-thin::-webkit-scrollbar { height:6px; width:6px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:3px; }
+  .skeleton { background: linear-gradient(90deg,#eef2f7 25%,#e2e8f0 37%,#eef2f7 63%); background-size:400% 100%; animation: sk 1.4s ease infinite; }
+  @keyframes sk { 0%{background-position:100% 50%} 100%{background-position:0 50%} }
+  dialog::backdrop { background: rgba(15,23,42,.55); backdrop-filter: blur(2px); }
+  .line-clamp-2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans">
+
+<!-- ============ HEADER ============ -->
+<header class="bg-gradient-to-r from-brand-900 via-brand-700 to-brand-600 text-white">
+  <div class="max-w-7xl mx-auto px-4 py-5 flex flex-col md:flex-row md:items-center gap-4">
+    <div class="flex-1 min-w-0">
+      <h1 class="text-2xl md:text-3xl font-bold tracking-tight">myTCAS <span class="text-sky-300">ViewTracker</span></h1>
+      <p class="text-sm text-blue-100 mt-1" data-i18n="subtitle"></p>
+    </div>
+    <div class="flex items-stretch gap-3 flex-wrap">
+      <div class="bg-white/10 rounded-xl px-4 py-2">
+        <div class="text-[11px] uppercase tracking-wide text-blue-200" data-i18n="lastUpdate"></div>
+        <div class="font-semibold num" id="lastUpdate">—</div>
+        <div class="text-[11px] text-blue-200" id="lastUpdateRel"></div>
+      </div>
+      <div class="bg-white/10 rounded-xl px-4 py-2">
+        <div class="text-[11px] uppercase tracking-wide text-blue-200"><span data-i18n="nextUpdate"></span> <span id="nextLabel"></span></div>
+        <div class="font-semibold num text-lg" id="countdown">--:--:--</div>
+      </div>
+      <button id="langBtn" class="bg-white/15 hover:bg-white/25 rounded-xl px-3 font-semibold text-sm" title="Language">EN</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+  <!-- ============ STATS ============ -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="stats">
+    <div class="skeleton h-24 rounded-2xl"></div><div class="skeleton h-24 rounded-2xl"></div>
+    <div class="skeleton h-24 rounded-2xl"></div><div class="skeleton h-24 rounded-2xl"></div>
+  </section>
+
+  <!-- ============ FILTERS ============ -->
+  <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+      <div class="md:col-span-5 relative">
+        <svg class="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" autocomplete="off" class="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none" />
+      </div>
+      <select id="uni" class="md:col-span-3 py-2.5 px-3 rounded-xl border border-slate-300 bg-white"></select>
+      <select id="type" class="md:col-span-2 py-2.5 px-3 rounded-xl border border-slate-300 bg-white"></select>
+      <select id="sort" class="md:col-span-2 py-2.5 px-3 rounded-xl border border-slate-300 bg-white"></select>
+    </div>
+    <div class="flex gap-2 overflow-x-auto scroll-thin pb-1" id="cats"></div>
+    <div class="flex items-center justify-between gap-2 flex-wrap text-sm">
+      <div class="text-slate-500" id="resultInfo"></div>
+      <div class="flex items-center gap-2">
+        <button id="resetBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100" data-i18n="reset"></button>
+        <button id="csvBtn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium flex items-center gap-1">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg>
+          <span data-i18n="export"></span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CHART ============ -->
+  <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+    <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+      <h2 class="font-semibold text-lg" id="chartTitle"></h2>
+      <div class="flex gap-2 flex-wrap">
+        <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden text-sm" id="chartModes">
+          <button data-mode="top10" class="px-3 py-1.5">Top 10</button>
+          <button data-mode="top50" class="px-3 py-1.5 border-l border-slate-300">Top 50</button>
+          <button data-mode="unis" class="px-3 py-1.5 border-l border-slate-300" data-i18n="byUni"></button>
+        </div>
+        <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden text-sm" id="chartMetrics">
+          <button data-metric="v" class="px-3 py-1.5" data-i18n="views"></button>
+          <button data-metric="d24" class="px-3 py-1.5 border-l border-slate-300" data-i18n="d24"></button>
+        </div>
+      </div>
+    </div>
+    <div id="chartBox" class="relative" style="height:380px"><canvas id="chart"></canvas></div>
+  </section>
+
+  <!-- ============ LIST ============ -->
+  <section class="bg-white rounded-2xl shadow-sm border border-slate-200">
+    <div class="flex items-center justify-between p-4 border-b border-slate-200 gap-2 flex-wrap">
+      <h2 class="font-semibold text-lg" data-i18n="ranking"></h2>
+      <div class="flex items-center gap-2 text-sm">
+        <label class="text-slate-500" data-i18n="perPage"></label>
+        <select id="size" class="py-1.5 px-2 rounded-lg border border-slate-300 bg-white">
+          <option>50</option><option>100</option>
+        </select>
+        <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden" id="viewModes">
+          <button data-view="table" class="px-3 py-1.5" title="Table"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+          <button data-view="card" class="px-3 py-1.5 border-l border-slate-300" title="Cards"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div id="list" class="min-h-[300px]"></div>
+    <nav id="pager" class="flex items-center justify-center gap-1 flex-wrap p-4 border-t border-slate-200 text-sm"></nav>
+  </section>
+
+  <footer class="text-center text-xs text-slate-400 pb-8 space-y-1">
+    <p data-i18n="footer1"></p>
+    <p data-i18n="footer2"></p>
+  </footer>
+</main>
+
+<!-- ============ DETAIL MODAL ============ -->
+<dialog id="detail" class="rounded-2xl w-[min(100%-1.5rem,52rem)] p-0 shadow-2xl">
+  <div id="detailBody"></div>
+</dialog>
+
+<script>
+"use strict";
+/* ======================================================================
+   i18n
+   ====================================================================== */
+const I18N = {
+  th: {
+    subtitle: 'จัดอันดับยอดผู้เข้าชม (View Count) ทุกหลักสูตรใน myTCAS ทั่วประเทศ · อัปเดตอัตโนมัติ 06:00 และ 18:00 น.',
+    lastUpdate: 'อัปเดตล่าสุด', nextUpdate: 'รอบถัดไป', reset: 'ล้างตัวกรอง', export: 'ส่งออก CSV/Excel',
+    byUni: 'รายมหาวิทยาลัย', views: 'ยอดวิว', d24: 'เพิ่มขึ้น 24 ชม.', dPrev: 'เพิ่มจากรอบก่อน', ranking: 'อันดับหลักสูตร',
+    perPage: 'ต่อหน้า', search: 'ค้นหา รหัส / ชื่อสาขา / คณะ / มหาวิทยาลัย…', allUni: 'ทุกมหาวิทยาลัย', allType: 'ทุกประเภทหลักสูตร',
+    sortV: 'เรียง: ยอดวิวสูงสุด', sortD24: 'เรียง: เพิ่มขึ้น 24 ชม.', sortD: 'เรียง: เพิ่มจากรอบก่อน', sortS: 'เรียง: จำนวนรับมากสุด', sortName: 'เรียง: ชื่อ ก-ฮ',
+    all: 'ทั้งหมด', results: (n, t) => `พบ <b>${n}</b> จาก ${t} หลักสูตร/วิชาเอก`,
+    stPrograms: 'หลักสูตรที่แสดง', stViews: 'ยอดวิวรวม', stGain: 'ยอดวิวเพิ่มขึ้น (24 ชม.)', stGainPrev: 'ยอดวิวเพิ่มขึ้น (รอบล่าสุด)', stTop: 'อันดับ 1',
+    colRank: '#', colProgram: 'หลักสูตร / สาขา', colUni: 'มหาวิทยาลัย / คณะ', colSeats: 'รับ (R1·R2·R3·R4)', colViews: 'ยอดวิว', colDelta: 'Δ 24 ชม.',
+    seats: 'จำนวนรับ', round: 'รอบ', noData: 'ไม่พบข้อมูลที่ตรงกับเงื่อนไข', loading: 'กำลังโหลดข้อมูล…',
+    loadErr: 'โหลดข้อมูลไม่สำเร็จ — ตรวจสอบว่ามีไฟล์ data/data.json (รัน scraper.py ก่อน) และเปิดผ่าน web server / GitHub Pages',
+    chartTop: n => `Top ${n} หลักสูตรยอดวิวสูงสุด`, chartTopD: n => `Top ${n} หลักสูตรยอดวิวพุ่งแรงสุด (24 ชม.)`,
+    chartUni: 'ยอดวิวรวมรายมหาวิทยาลัย', chartUniD: 'ยอดวิวเพิ่มขึ้นรายมหาวิทยาลัย (24 ชม.)', filtered: '(ตามตัวกรอง)',
+    openMytcas: 'เปิดใน myTCAS', trend: 'แนวโน้มยอดวิว', projects: 'โครงการ/รอบที่เปิดรับ', cost: 'ค่าใช้จ่าย', gradRate: 'อัตราสำเร็จการศึกษา',
+    noTrend: 'ยังมีข้อมูลไม่พอสำหรับกราฟ (ต้องมีอย่างน้อย 2 รอบ)', close: 'ปิด', stale: 'ข้อมูลรอบนี้ดึงไม่สำเร็จ ใช้ค่าล่าสุดแทน',
+    overall: 'อันดับประเทศ', campus: 'วิทยาเขต', major: 'วิชาเอก', type: 'ประเภท', late: 'ข้อมูลอาจล่าช้า',
+    ago: s => s < 3600 ? `${Math.max(1, Math.round(s/60))} นาทีที่แล้ว` : s < 86400 ? `${Math.round(s/3600)} ชั่วโมงที่แล้ว` : `${Math.round(s/86400)} วันที่แล้ว`,
+    footer1: 'ข้อมูลจาก course.mytcas.com (ยอดวิวอ่านแบบ is_counting=false — ไม่เพิ่มยอดวิวให้หลักสูตร) · โครงการนี้ไม่ใช่บริการอย่างเป็นทางการของ ทปอ.',
+    footer2: 'ยอดวิวสะท้อนความสนใจในหน้าเว็บ ไม่ใช่จำนวนผู้สมัครจริง',
+    csvCols: ['อันดับ','รหัสหลักสูตร','รหัสวิชาเอก','มหาวิทยาลัย','วิทยาเขต','คณะ','สาขา','ชื่อหลักสูตร','วิชาเอก','ประเภท','กลุ่ม','ยอดวิว','เพิ่มจากรอบก่อน','เพิ่มขึ้น 24 ชม.','จำนวนรับรวม','รอบ1','รอบ2','รอบ3','รอบ4','ลิงก์'],
+  },
+  en: {
+    subtitle: 'Ranking page views of every program on myTCAS nationwide · auto-updated at 06:00 and 18:00 (ICT)',
+    lastUpdate: 'Last update', nextUpdate: 'Next run', reset: 'Reset filters', export: 'Export CSV/Excel',
+    byUni: 'By university', views: 'Views', d24: '24h gain', dPrev: 'Since last run', ranking: 'Program ranking',
+    perPage: 'Per page', search: 'Search code / program / faculty / university…', allUni: 'All universities', allType: 'All program types',
+    sortV: 'Sort: most viewed', sortD24: 'Sort: 24h gain', sortD: 'Sort: gain since last run', sortS: 'Sort: most seats', sortName: 'Sort: name A-Z',
+    all: 'All', results: (n, t) => `<b>${n}</b> of ${t} programs/majors`,
+    stPrograms: 'Programs shown', stViews: 'Total views', stGain: 'Views gained (24h)', stGainPrev: 'Views gained (last run)', stTop: '#1',
+    colRank: '#', colProgram: 'Program / Field', colUni: 'University / Faculty', colSeats: 'Seats (R1·R2·R3·R4)', colViews: 'Views', colDelta: 'Δ 24h',
+    seats: 'Seats', round: 'Round', noData: 'No programs match the filters', loading: 'Loading data…',
+    loadErr: 'Failed to load data — make sure data/data.json exists (run scraper.py) and open via a web server / GitHub Pages',
+    chartTop: n => `Top ${n} most viewed programs`, chartTopD: n => `Top ${n} fastest-growing programs (24h)`,
+    chartUni: 'Total views by university', chartUniD: 'Views gained by university (24h)', filtered: '(filtered)',
+    openMytcas: 'Open on myTCAS', trend: 'View trend', projects: 'Admission projects / rounds', cost: 'Tuition', gradRate: 'Graduation rate',
+    noTrend: 'Not enough data points yet (needs at least 2 runs)', close: 'Close', stale: 'Fetch failed this run — showing last known value',
+    overall: 'National rank', campus: 'Campus', major: 'Major', type: 'Type', late: 'Data may be delayed',
+    ago: s => s < 3600 ? `${Math.max(1, Math.round(s/60))} min ago` : s < 86400 ? `${Math.round(s/3600)} h ago` : `${Math.round(s/86400)} days ago`,
+    footer1: 'Data from course.mytcas.com (views read with is_counting=false — never inflates counts) · Not an official CUPT service.',
+    footer2: 'Page views reflect interest, not actual applicants.',
+    csvCols: ['Rank','Program ID','Major ID','University','Campus','Faculty','Field','Program','Major','Type','Categories','Views','Gain since last run','Gain 24h','Total seats','R1','R2','R3','R4','URL'],
+  }
+};
+const CATS = [
+  ['med','🩺','แพทย์','Medicine'], ['dent','🦷','ทันตะ','Dentistry'], ['pharm','💊','เภสัช','Pharmacy'], ['vet','🐾','สัตวแพทย์','Veterinary'],
+  ['health','❤️','สหเวช/พยาบาล/สาธารณสุข','Health sciences'], ['eng','⚙️','วิศวะ','Engineering'], ['comp','💻','คอม/ดิจิทัล/ข้อมูล','Computing & Digital'],
+  ['arch','🏛️','สถาปัตย์','Architecture'], ['bus','📊','บริหาร/บัญชี','Business & Accounting'], ['econ','📈','เศรษฐศาสตร์','Economics'],
+  ['law','⚖️','นิติศาสตร์','Law'], ['pol','🏛','รัฐศาสตร์','Political science'], ['comm','🎬','นิเทศ/สื่อสาร','Communication'],
+  ['sci','🔬','วิทยาศาสตร์','Science'], ['edu','📚','ครุ/ศึกษา','Education'], ['agri','🌾','เกษตร','Agriculture'],
+  ['arts','🎨','ศิลปกรรม/ออกแบบ','Arts & Design'], ['tour','✈️','ท่องเที่ยว/โรงแรม','Tourism'], ['hum','📝','มนุษย์/ภาษา/สังคม','Humanities'],
+  ['other','📁','อื่นๆ','Other'],
+];
+const CAT_MAP = Object.fromEntries(CATS.map(c => [c[0], c]));
+
+/* ======================================================================
+   State
+   ====================================================================== */
+const S = { data: null, rows: [], filtered: [], lang: localStorage.getItem('vt_lang') || 'th',
+  q: '', uni: '', cat: '', type: '', sort: 'v', page: 1, size: 50,
+  view: innerWidth < 768 ? 'card' : 'table', chartMode: 'top10', chartMetric: 'v', uniCache: {} };
+const $ = id => document.getElementById(id);
+const t = k => I18N[S.lang][k];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let NF = new Intl.NumberFormat('th-TH');
+const fmt = n => n == null ? '–' : NF.format(n);
+const fmtD = n => n == null ? '<span class="text-slate-300">–</span>'
+  : n > 0 ? `<span class="text-emerald-600">+${NF.format(n)}</span>` : n < 0 ? `<span class="text-rose-600">${NF.format(n)}</span>` : '<span class="text-slate-400">0</span>';
+const debounce = (fn, ms) => { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; };
+const isEN = () => S.lang === 'en';
+const uniName = u => { const x = S.data.unis[u] || [u, '']; return isEN() && x[1] ? x[1] : x[0]; };
+const uniShort = u => uniName(u).replace(/^มหาวิทยาลัย|^สถาบันเทคโนโลยี|^สถาบัน/, '').replace(/University( of)?|Institute of Technology/gi, '').trim() || uniName(u);
+const pick = (r, th, en) => ((isEN() && r[en]) ? r[en] : r[th]) || '';
+const progTitle = r => { const f = pick(r, 'fd', 'fde'); const m = pick(r, 'mn', 'mne'); return m ? `${f} — ${m}` : f; };
+const keyOf = r => r.m ? `${r.id}:${r.m}` : r.id;
+const mytcasUrl = r => `https://course.mytcas.com/programs/${encodeURIComponent(r.id)}${r.m ? `?major=${encodeURIComponent(r.m)}` : ''}`;
+const totalSeats = r => r.s || (r.r ? r.r.reduce((a, b) => a + b, 0) : 0);
+const deltaKey = () => S.data && S.data.ts_24h ? 'd24' : 'd';
+
+/* ======================================================================
+   Boot
+   ====================================================================== */
+async function boot() {
+  readURL();
+  applyI18n();
+  $('list').innerHTML = `<div class="p-10 text-center text-slate-400">${t('loading')}</div>`;
+  try {
+    const res = await fetch(`data/data.json?ts=${Date.now().toString(16)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    S.data = await res.json();
+  } catch (e) {
+    console.error(e);
+    $('stats').innerHTML = '';
+    $('list').innerHTML = `<div class="p-10 text-center text-rose-600">${t('loadErr')}</div>`;
+    return;
+  }
+  S.rows = S.data.rows;
+  for (const r of S.rows) {
+    const u = S.data.unis[r.u] || ['', ''];
+    r.m = r.m || ''; r.t = r.t || '';
+    r._s = [r.id, r.id + r.m, r.p, r.pe, r.fd, r.fde, r.f, r.fe, r.mn, r.mne, r.cp, r.cpe, r.t, u[0], u[1]]
+      .filter(Boolean).join(' ').toLowerCase();
+  }
+  bindUI();
+  populateSelects();
+  renderHeader();
+  update(false);
+  setInterval(tick, 1000); tick();
+}
+
+function readURL() {
+  const p = new URLSearchParams(location.search);
+  S.q = p.get('q') || ''; S.uni = p.get('u') || ''; S.cat = p.get('c') || ''; S.type = p.get('t') || '';
+  S.sort = p.get('s') || 'v'; S.page = +p.get('p') || 1; S.size = [50, 100].includes(+p.get('n')) ? +p.get('n') : 50;
+  if (p.get('v')) S.view = p.get('v') === 'card' ? 'card' : 'table';
+  if (p.get('lang')) S.lang = p.get('lang') === 'en' ? 'en' : 'th';
+}
+function writeURL() {
+  const p = new URLSearchParams();
+  if (S.q) p.set('q', S.q); if (S.uni) p.set('u', S.uni); if (S.cat) p.set('c', S.cat); if (S.type) p.set('t', S.type);
+  if (S.sort !== 'v') p.set('s', S.sort); if (S.page > 1) p.set('p', S.page); if (S.size !== 50) p.set('n', S.size);
+  const qs = p.toString();
+  history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
+}
+
+function applyI18n() {
+  document.documentElement.lang = S.lang;
+  NF = new Intl.NumberFormat(isEN() ? 'en-US' : 'th-TH');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  $('q').placeholder = t('search');
+  $('langBtn').textContent = isEN() ? 'TH' : 'EN';
+  $('sort').innerHTML = [['v','sortV'],['d24','sortD24'],['d','sortD'],['s','sortS'],['name','sortName']]
+    .map(([v, k]) => `<option value="${v}">${t(k)}</option>`).join('');
+  $('sort').value = S.sort;
+}
+
+function populateSelects() {
+  const cnt = {}; const types = {};
+  for (const r of S.rows) { cnt[r.u] = (cnt[r.u] || 0) + 1; if (r.t) types[r.t] = (types[r.t] || 0) + 1; }
+  const unis = Object.keys(cnt).sort((a, b) => uniName(a).localeCompare(uniName(b), isEN() ? 'en' : 'th'));
+  $('uni').innerHTML = `<option value="">${t('allUni')} (${unis.length})</option>` +
+    unis.map(u => `<option value="${u}">${esc(uniName(u))} (${cnt[u]})</option>`).join('');
+  $('uni').value = S.uni;
+  $('type').innerHTML = `<option value="">${t('allType')}</option>` +
+    Object.keys(types).sort().map(x => `<option value="${esc(x)}">${esc(x)} (${types[x]})</option>`).join('');
+  $('type').value = S.type;
+  const catCnt = {};
+  for (const r of S.rows) for (const c of r.c) catCnt[c] = (catCnt[c] || 0) + 1;
+  $('cats').innerHTML = [`<button class="chip shrink-0 px-3 py-1.5 rounded-full border border-slate-300 text-sm whitespace-nowrap" data-cat="" aria-pressed="${!S.cat}">${t('all')}</button>`]
+    .concat(CATS.filter(c => catCnt[c[0]]).map(c =>
+      `<button class="chip shrink-0 px-3 py-1.5 rounded-full border border-slate-300 text-sm whitespace-nowrap hover:bg-slate-100" data-cat="${c[0]}" aria-pressed="${S.cat === c[0]}">${c[1]} ${isEN() ? c[3] : c[2]} <span class="opacity-60">${catCnt[c[0]]}</span></button>`)).join('');
+}
+
+function bindUI() {
+  const onSearch = debounce(() => { S.q = $('q').value.trim(); S.page = 1; update(); }, 250);
+  $('q').value = S.q;
+  $('q').addEventListener('input', onSearch);
+  $('uni').addEventListener('change', e => { S.uni = e.target.value; S.page = 1; update(); });
+  $('type').addEventListener('change', e => { S.type = e.target.value; S.page = 1; update(); });
+  $('sort').addEventListener('change', e => { S.sort = e.target.value; S.page = 1; update(); });
+  $('size').value = String(S.size);
+  $('size').addEventListener('change', e => { S.size = +e.target.value; S.page = 1; update(); });
+  $('cats').addEventListener('click', e => {
+    const b = e.target.closest('[data-cat]'); if (!b) return;
+    S.cat = b.dataset.cat; S.page = 1;
+    $('cats').querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x.dataset.cat === S.cat));
+    update();
+  });
+  $('resetBtn').addEventListener('click', () => {
+    Object.assign(S, { q: '', uni: '', cat: '', type: '', sort: 'v', page: 1 });
+    $('q').value = ''; $('uni').value = ''; $('type').value = ''; $('sort').value = 'v';
+    $('cats').querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x.dataset.cat === ''));
+    update();
+  });
+  $('csvBtn').addEventListener('click', exportCSV);
+  $('langBtn').addEventListener('click', () => {
+    S.lang = isEN() ? 'th' : 'en'; localStorage.setItem('vt_lang', S.lang);
+    applyI18n(); populateSelects(); renderHeader(); update(false);
+  });
+  $('chartModes').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) { S.chartMode = b.dataset.mode; renderChart(); } });
+  $('chartMetrics').addEventListener('click', e => { const b = e.target.closest('[data-metric]'); if (b) { S.chartMetric = b.dataset.metric; renderChart(); } });
+  $('viewModes').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; renderList(); } });
+  $('list').addEventListener('click', e => { const el = e.target.closest('[data-key]'); if (el && !e.target.closest('a')) openDetail(el.dataset.key); });
+  $('pager').addEventListener('click', e => {
+    const b = e.target.closest('[data-page]'); if (!b || b.disabled) return;
+    S.page = +b.dataset.page; renderList(); writeURL();
+    $('list').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('detail').addEventListener('click', e => { if (e.target === $('detail') || e.target.closest('[data-close]')) $('detail').close(); });
+}
+
+/* ======================================================================
+   Filter / sort pipeline
+   ====================================================================== */
+function update(resetURL = true) {
+  const toks = S.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = [];
+  for (const r of S.rows) {
+    if (S.uni && r.u !== S.uni) continue;
+    if (S.type && r.t !== S.type) continue;
+    if (S.cat && !r.c.includes(S.cat)) continue;
+    if (toks.length && !toks.every(tk => r._s.includes(tk))) continue;
+    out.push(r);
+  }
+  const num = k => (a, b) => (b[k] ?? -Infinity) - (a[k] ?? -Infinity) || a.k - b.k;
+  const sorters = {
+    v: (a, b) => a.k - b.k, d24: num('d24'), d: num('d'), s: (a, b) => totalSeats(b) - totalSeats(a) || a.k - b.k,
+    name: (a, b) => progTitle(a).localeCompare(progTitle(b), isEN() ? 'en' : 'th'),
+  };
+  out.sort(sorters[S.sort] || sorters.v);
+  S.filtered = out;
+  const pages = Math.max(1, Math.ceil(out.length / S.size));
+  if (S.page > pages) S.page = pages;
+  renderStats(); renderChart(); renderList();
+  $('resultInfo').innerHTML = t('results')(fmt(out.length), fmt(S.rows.length));
+  if (resetURL) writeURL();
+}
+
+/* ======================================================================
+   Render: header / stats
+   ====================================================================== */
+function renderHeader() {
+  const d = new Date(S.data.updated_ts * 1000);
+  $('lastUpdate').textContent = d.toLocaleString(isEN() ? 'en-GB' : 'th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short' });
+}
+function renderStats() {
+  const f = S.filtered, dk = deltaKey();
+  let views = 0, gain = 0, hasGain = false;
+  for (const r of f) { views += r.v || 0; if (r[dk] != null) { gain += r[dk]; hasGain = true; } }
+  const top = f.reduce((a, r) => (!a || (r.v || 0) > (a.v || 0)) ? r : a, null);
+  const card = (label, value, sub = '', cls = '') =>
+    `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 min-w-0 ${cls}">
+       <div class="text-xs text-slate-500">${label}</div>
+       <div class="text-xl md:text-2xl font-bold num mt-1 truncate">${value}</div>
+       <div class="text-xs text-slate-400 mt-0.5 truncate">${sub}</div></div>`;
+  $('stats').innerHTML =
+    card(t('stPrograms'), fmt(f.length), `/ ${fmt(S.rows.length)} · ${fmt(new Set(f.map(r => r.u)).size)} ${isEN() ? 'universities' : 'สถาบัน'}`) +
+    card(t('stViews'), fmt(views), (S.data.stale ? `⚠ stale ${S.data.stale}` : '')) +
+    card(dk === 'd24' ? t('stGain') : t('stGainPrev'), hasGain ? `<span class="text-emerald-600">+${fmt(gain)}</span>` : '–', '') +
+    (top ? `<button data-key="${esc(keyOf(top))}" class="text-left" onclick="openDetail(this.dataset.key)">${card(t('stTop'), fmt(top.v), esc(progTitle(top)) + ' · ' + esc(uniShort(top.u)), 'hover:border-brand-500 h-full')}</button>` : card(t('stTop'), '–'));
+}
+
+/* ======================================================================
+   Chart (Top10 / Top50 / Universities)
+   ====================================================================== */
+let chart;
+function renderChart() {
+  const metric = S.chartMetric === 'd24' ? deltaKey() : 'v';
+  document.querySelectorAll('#chartModes button').forEach(b => b.className = b.className.replace(/ ?bg-brand-600 text-white/g, '') + (b.dataset.mode === S.chartMode ? ' bg-brand-600 text-white' : ''));
+  document.querySelectorAll('#chartMetrics button').forEach(b => b.className = b.className.replace(/ ?bg-brand-600 text-white/g, '') + (b.dataset.metric === S.chartMetric ? ' bg-brand-600 text-white' : ''));
+  let labels, values, meta, title;
+  const filteredNote = (S.q || S.uni || S.cat || S.type) ? ' ' + t('filtered') : '';
+  if (S.chartMode === 'unis') {
+    const agg = {};
+    for (const r of S.filtered) agg[r.u] = (agg[r.u] || 0) + (r[metric] || 0);
+    const top = Object.entries(agg).sort((a, b) => b[1] - a[1]).slice(0, 30);
+    labels = top.map(([u]) => uniShort(u)); values = top.map(x => x[1]); meta = top.map(([u]) => ({ u }));
+    title = (metric === 'v' ? t('chartUni') : t('chartUniD'));
+  } else {
+    const n = S.chartMode === 'top50' ? 50 : 10;
+    const top = S.filtered.filter(r => r[metric] != null).sort((a, b) => b[metric] - a[metric]).slice(0, n);
+    labels = top.map(r => { const s = `${progTitle(r)} · ${uniShort(r.u)}`; return s.length > 60 ? s.slice(0, 58) + '…' : s; });
+    values = top.map(r => r[metric]); meta = top;
+    title = metric === 'v' ? t('chartTop')(n) : t('chartTopD')(n);
+  }
+  $('chartTitle').textContent = title + filteredNote;
+  $('chartBox').style.height = Math.max(220, labels.length * (labels.length > 10 ? 24 : 34) + 40) + 'px';
+  const colors = values.map((_, i) => `hsl(${215 - Math.min(i, 49) * 2.2}, 70%, ${42 + Math.min(i, 49) * 0.5}%)`);
+  const cfg = {
+    type: 'bar',
+    data: { labels, datasets: [{ data: values, backgroundColor: colors, borderRadius: 4, maxBarThickness: 26 }] },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: items => { const m = meta[items[0].dataIndex]; return m.id ? `${progTitle(m)}` : uniName(m.u); },
+        afterTitle: items => { const m = meta[items[0].dataIndex]; return m.id ? `${uniName(m.u)} · ${pick(m, 'f', 'fe')}` : ''; },
+        label: c => ` ${metric === 'v' ? t('views') : t('d24')}: ${fmt(c.raw)}` } } },
+      scales: { x: { ticks: { callback: v => NF.format(v) }, grid: { color: '#f1f5f9' } },
+                y: { ticks: { autoSkip: false, font: { size: 11, family: '"IBM Plex Sans Thai"' } }, grid: { display: false } } },
+      onClick: (_, els) => {
+        if (!els.length) return; const m = meta[els[0].index];
+        if (m.id) openDetail(keyOf(m));
+        else { S.uni = m.u; $('uni').value = m.u; S.page = 1; update(); }
+      },
+      onHover: (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+    }
+  };
+  if (chart) chart.destroy();
+  chart = new Chart($('chart'), cfg);
+}
+
+/* ======================================================================
+   List (pagination, table / card)
+   ====================================================================== */
+function renderList() {
+  document.querySelectorAll('#viewModes button').forEach(b => b.className = b.className.replace(/ ?bg-brand-600 text-white/g, '') + (b.dataset.view === S.view ? ' bg-brand-600 text-white' : ''));
+  const f = S.filtered, start = (S.page - 1) * S.size, slice = f.slice(start, start + S.size);
+  const dk = deltaKey();
+  if (!slice.length) { $('list').innerHTML = `<div class="p-10 text-center text-slate-400">${t('noData')}</div>`; renderPager(); return; }
+  const seatsTxt = r => `${fmt(totalSeats(r))}<div class="text-[11px] text-slate-400">${r.r.map(x => x || '·').join(' · ')}</div>`;
+  const badge = r => `<span class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">${esc(r.t)}</span>`;
+  const rankCell = (r, i) => {
+    const k = r.k, medal = k === 1 ? '🥇' : k === 2 ? '🥈' : k === 3 ? '🥉' : '';
+    return `<div class="font-bold num">${medal || k}</div>${S.sort !== 'v' || S.q || S.uni || S.cat || S.type ? `<div class="text-[10px] text-slate-400">#${start + i + 1}</div>` : ''}`;
+  };
+  if (S.view === 'table') {
+    $('list').innerHTML = `<div class="overflow-x-auto scroll-thin"><table class="w-full text-sm">
+      <thead class="bg-slate-50 text-slate-500 text-xs uppercase"><tr>
+        <th class="px-3 py-2 text-center w-14">${t('colRank')}</th>
+        <th class="px-3 py-2 text-left">${t('colProgram')}</th>
+        <th class="px-3 py-2 text-left">${t('colUni')}</th>
+        <th class="px-3 py-2 text-right whitespace-nowrap">${t('colSeats')}</th>
+        <th class="px-3 py-2 text-right">${t('colViews')}</th>
+        <th class="px-3 py-2 text-right whitespace-nowrap">${dk === 'd24' ? t('colDelta') : 'Δ'}</th></tr></thead>
+      <tbody class="divide-y divide-slate-100">${slice.map((r, i) => `
+        <tr class="hover:bg-brand-50 cursor-pointer" data-key="${esc(keyOf(r))}">
+          <td class="px-3 py-2.5 text-center">${rankCell(r, i)}</td>
+          <td class="px-3 py-2.5 max-w-md"><div class="font-medium text-slate-900">${esc(progTitle(r))}</div>
+            <div class="text-xs text-slate-500 line-clamp-2">${esc(pick(r, 'p', 'pe'))}</div>
+            <div class="mt-1 flex gap-1 flex-wrap items-center">${badge(r)}<span class="text-[10px] text-slate-400 num">${esc(r.id)}${r.m ? ' · ' + esc(r.m) : ''}</span></div></td>
+          <td class="px-3 py-2.5"><div class="font-medium">${esc(uniName(r.u))}</div>
+            <div class="text-xs text-slate-500">${esc(pick(r, 'f', 'fe'))}${r.cp ? ' · ' + esc(pick(r, 'cp', 'cpe')) : ''}</div></td>
+          <td class="px-3 py-2.5 text-right num">${seatsTxt(r)}</td>
+          <td class="px-3 py-2.5 text-right num font-semibold text-brand-600">${fmt(r.v)}${r.st ? ' <span title="' + esc(t('stale')) + '">⚠</span>' : ''}</td>
+          <td class="px-3 py-2.5 text-right num">${fmtD(r[dk])}</td></tr>`).join('')}</tbody></table></div>`;
+  } else {
+    $('list').innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-3">${slice.map((r, i) => `
+      <article class="border border-slate-200 rounded-xl p-3 hover:border-brand-500 hover:shadow cursor-pointer flex gap-3" data-key="${esc(keyOf(r))}">
+        <div class="w-10 text-center shrink-0">${rankCell(r, i)}</div>
+        <div class="min-w-0 flex-1">
+          <div class="font-medium text-slate-900 line-clamp-2">${esc(progTitle(r))}</div>
+          <div class="text-xs text-slate-500 truncate">${esc(uniName(r.u))}</div>
+          <div class="text-xs text-slate-400 truncate">${esc(pick(r, 'f', 'fe'))}</div>
+          <div class="flex items-end justify-between mt-2">
+            <div>${badge(r)}<div class="text-[11px] text-slate-400 mt-1">${t('seats')} ${fmt(totalSeats(r))} · R ${r.r.map(x => x || '·').join('/')}</div></div>
+            <div class="text-right"><div class="text-lg font-bold num text-brand-600">${fmt(r.v)}</div><div class="text-xs num">${fmtD(r[dk])}</div></div>
+          </div>
+        </div>
+      </article>`).join('')}</div>`;
+  }
+  renderPager();
+}
+
+function renderPager() {
+  const total = S.filtered.length, pages = Math.max(1, Math.ceil(total / S.size)), p = S.page;
+  const btn = (n, label = n, dis = false, active = false) =>
+    `<button data-page="${n}" ${dis ? 'disabled' : ''} class="min-w-9 px-2.5 py-1.5 rounded-lg border ${active ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-300 hover:bg-slate-100'} ${dis ? 'opacity-40 cursor-not-allowed' : ''}">${label}</button>`;
+  const set = new Set([1, pages, p - 2, p - 1, p, p + 1, p + 2].filter(n => n >= 1 && n <= pages));
+  const nums = [...set].sort((a, b) => a - b);
+  let html = btn(p - 1, '‹', p === 1);
+  nums.forEach((n, i) => { if (i && n - nums[i - 1] > 1) html += '<span class="px-1 text-slate-400">…</span>'; html += btn(n, n, false, n === p); });
+  html += btn(p + 1, '›', p === pages);
+  const from = total ? (p - 1) * S.size + 1 : 0, to = Math.min(total, p * S.size);
+  html += `<span class="w-full text-center text-xs text-slate-400 mt-1 num">${fmt(from)}–${fmt(to)} / ${fmt(total)}</span>`;
+  $('pager').innerHTML = html;
+}
+
+/* ======================================================================
+   Detail modal (lazy-load per-university file: projects + trend)
+   ====================================================================== */
+let trendChart;
+async function openDetail(key) {
+  const r = S.rows.find(x => keyOf(x) === key); if (!r) return;
+  const dk = deltaKey();
+  $('detailBody').innerHTML = `
+    <div class="p-5 border-b border-slate-200 flex gap-3 items-start">
+      <div class="flex-1 min-w-0">
+        <div class="text-xs text-slate-500">${t('overall')} #${r.k} · ${esc(r.id)}${r.m ? ' · ' + esc(r.m) : ''}</div>
+        <h3 class="text-lg font-bold text-slate-900">${esc(progTitle(r))}</h3>
+        <div class="text-sm text-slate-600">${esc(pick(r, 'p', 'pe'))}</div>
+        <div class="text-sm text-slate-500 mt-1">${esc(uniName(r.u))} · ${esc(pick(r, 'f', 'fe'))}${r.cp ? ' · ' + esc(pick(r, 'cp', 'cpe')) : ''}</div>
+        <div class="mt-2 flex flex-wrap gap-1">${r.c.map(c => CAT_MAP[c] ? `<span class="text-xs px-2 py-0.5 rounded-full bg-brand-50 text-brand-700">${CAT_MAP[c][1]} ${isEN() ? CAT_MAP[c][3] : CAT_MAP[c][2]}</span>` : '').join('')}
+          <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100">${esc(r.t)}</span></div>
+      </div>
+      <button data-close class="text-slate-400 hover:text-slate-700 text-2xl leading-none" aria-label="${t('close')}">×</button>
+    </div>
+    <div class="p-5 grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
+      <div class="rounded-xl bg-brand-50 p-3"><div class="text-xs text-slate-500">${t('views')}</div><div class="text-xl font-bold num text-brand-600">${fmt(r.v)}</div></div>
+      <div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">${t('dPrev')}</div><div class="text-xl font-bold num">${fmtD(r.d)}</div></div>
+      <div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">${t('d24')}</div><div class="text-xl font-bold num">${fmtD(r.d24)}</div></div>
+      <div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">${t('seats')}</div><div class="text-xl font-bold num">${fmt(totalSeats(r))}</div>
+        <div class="text-[11px] text-slate-400">R1 ${r.r[0]} · R2 ${r.r[1]} · R3 ${r.r[2]} · R4 ${r.r[3]}</div></div>
+    </div>
+    <div class="px-5"><h4 class="font-semibold mb-2">${t('trend')}</h4><div class="relative h-56" id="trendBox"><div class="skeleton h-full rounded-xl"></div></div></div>
+    <div class="p-5 space-y-4" id="detailExtra"></div>
+    <div class="p-5 pt-0 flex justify-end gap-2">
+      <a href="${mytcasUrl(r)}" target="_blank" rel="noopener" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium">${t('openMytcas')} ↗</a>
+      <button data-close class="px-4 py-2 rounded-lg border border-slate-300 text-sm">${t('close')}</button>
+    </div>`;
+  if (!$('detail').open) $('detail').showModal();
+
+  let uni = S.uniCache[r.u];
+  if (!uni) {
+    try { uni = S.uniCache[r.u] = await (await fetch(`data/universities/${r.u}.json?ts=${S.data.updated_ts}`)).json(); }
+    catch { uni = { programs: {} }; }
+  }
+  const info = uni.programs[key] || {};
+  const h = info.h || [];
+  if (h.length >= 2) {
+    $('trendBox').innerHTML = '<canvas id="trend"></canvas>';
+    if (trendChart) trendChart.destroy();
+    trendChart = new Chart($('trend'), {
+      type: 'line',
+      data: { labels: h.map(p => new Date(p[0] * 1000).toLocaleString(isEN() ? 'en-GB' : 'th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })),
+              datasets: [{ data: h.map(p => p[1]), borderColor: '#1a477f', backgroundColor: 'rgba(37,99,235,.12)', fill: true, tension: .25, pointRadius: h.length > 40 ? 0 : 3 }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ' ' + fmt(c.raw) } } },
+                 scales: { y: { ticks: { callback: v => NF.format(v) } }, x: { ticks: { maxTicksLimit: 8 } } } }
+    });
+  } else {
+    $('trendBox').innerHTML = `<div class="h-full rounded-xl bg-slate-50 flex items-center justify-center text-sm text-slate-400">${t('noTrend')}</div>`;
+  }
+  const pj = info.pj || [];
+  let extra = '';
+  if (pj.length) {
+    extra += `<div><h4 class="font-semibold mb-2">${t('projects')}</h4><div class="border border-slate-200 rounded-xl divide-y divide-slate-100 text-sm max-h-64 overflow-y-auto scroll-thin">` +
+      pj.map(p => `<div class="flex gap-3 px-3 py-2"><span class="shrink-0 text-xs px-2 py-0.5 h-fit rounded bg-brand-50 text-brand-700">${t('round')} ${p[0]}</span>
+        <span class="flex-1">${esc(p[1] || (isEN() ? 'Admission' : 'รับตรง/Admission'))}${p[3] ? ` <span class="text-xs text-slate-400">(${esc(p[3])})</span>` : ''}</span>
+        <span class="num font-medium">${fmt(p[2])}</span></div>`).join('') + '</div></div>';
+  }
+  const kv = [[t('cost'), info.cost], [t('gradRate'), info.gr]].filter(x => x[1]);
+  if (kv.length) extra += `<dl class="text-sm space-y-2">${kv.map(([k, v]) => `<div><dt class="text-slate-500 text-xs">${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+  $('detailExtra').innerHTML = extra;
+}
+window.openDetail = openDetail;
+
+/* ======================================================================
+   Countdown to 06:00 / 18:00 ICT
+   ====================================================================== */
+function nextRun(now = Date.now()) {
+  const ict = new Date(now + 7 * 3600e3);
+  const y = ict.getUTCFullYear(), m = ict.getUTCMonth(), d = ict.getUTCDate();
+  for (const [dd, hh] of [[0, 6], [0, 18], [1, 6]]) {
+    const ts = Date.UTC(y, m, d + dd, hh - 7, 0, 0);
+    if (ts > now) return { ts, hh };
+  }
+}
+function tick() {
+  const now = Date.now(), n = nextRun(now), s = Math.max(0, Math.floor((n.ts - now) / 1000));
+  const pad = x => String(x).padStart(2, '0');
+  $('countdown').textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}`;
+  $('nextLabel').textContent = `(${pad(n.hh)}:00)`;
+  if (S.data) {
+    const age = Math.floor(now / 1000 - S.data.updated_ts);
+    $('lastUpdateRel').innerHTML = t('ago')(age) + (age > 13.5 * 3600 ? ` · <span class="text-amber-300">⚠ ${t('late')}</span>` : '');
+  }
+}
+
+/* ======================================================================
+   CSV export (UTF-8 with BOM → Excel แสดงภาษาไทยถูกต้อง)
+   ====================================================================== */
+function exportCSV() {
+  const q = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const lines = [t('csvCols').map(q).join(',')];
+  for (const r of S.filtered) {
+    lines.push([r.k, r.id, r.m, uniName(r.u), pick(r, 'cp', 'cpe'), pick(r, 'f', 'fe'), pick(r, 'fd', 'fde'), pick(r, 'p', 'pe'),
+      pick(r, 'mn', 'mne'), r.t, r.c.map(c => CAT_MAP[c] ? (isEN() ? CAT_MAP[c][3] : CAT_MAP[c][2]) : c).join(' | '),
+      r.v, r.d, r.d24, totalSeats(r), ...r.r, mytcasUrl(r)].map(q).join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const ict = new Date(S.data.updated_ts * 1000 + 7 * 3600e3).toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `mytcas-views-${ict}.csv` });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+boot();
+</script>
+</body>
+</html>
